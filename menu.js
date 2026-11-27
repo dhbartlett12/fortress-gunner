@@ -1,4 +1,4 @@
-// Fortress Gunner 1.8.1 — main menu, briefing, seat/difficulty pick, settings, service record, pause menu.
+// Fortress Gunner 1.8.2 — main menu, briefing, seat/difficulty pick, settings, service record, pause menu.
 (function () {
   "use strict";
   const A = () => window.FG_API, $ = (h) => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstChild; };
@@ -34,15 +34,15 @@
   let back = null;
   function main() {
     back = null; if (title) title.style.display = "none"; document.body.classList.add("fgmenu");
-    show(`<div class="fgp"><h1>FORTRESS GUNNER</h1><div class="fgs">8TH AIR FORCE · 1943 · v1.8.1</div>
+    show(`<div class="fgp"><h1>FORTRESS GUNNER</h1><div class="fgs">8TH AIR FORCE · 1943 · v1.8.2</div>
       ${btn("fly", "FLY MISSION")}${btn("select", "MISSION SELECT")}${btn("settings", "SETTINGS")}${btn("record", "SERVICE RECORD")}</div>`, "fgmain");
   }
-  function select() { back = main; show(`<div class="fgp"><h2>MISSION SELECT</h2><div class="fgcard" data-a="brief"><b>MISSION 1 — BREMEN</b><span>17 April 1943 · 18 B-17Fs of the combat wing box · Focke-Wulf works</span><em>SELECT ▸</em></div>${btn("back", "BACK")}</div>`); }
+  function select() { back = main; show(`<div class="fgp"><h2>MISSION SELECT</h2><div class="fgcard" data-a="brief"><b>MISSION 1 — BREMEN</b><span>17 April 1943 · 18 B-17Gs of the combat wing box · Focke-Wulf works</span><em>SELECT ▸</em></div>${btn("back", "BACK")}</div>`); }
   function brief() {
     back = main;
     show(`<div class="fgp fgwide"><h2>BRIEFING — BREMEN</h2>
       <svg viewBox="0 0 300 150" class="fgmap"><rect width="300" height="150" fill="#2b3a2a"/><path d="M0 40 Q60 30 90 60 T170 50 L300 30 L300 0 L0 0Z" fill="#30475a"/><path d="M40 125 L120 100 L190 70 L238 52" stroke="#e8d27a" stroke-width="2.5" fill="none" stroke-dasharray="6 4"/><circle cx="40" cy="125" r="4" fill="#9fd"/><text x="48" y="138" fill="#cfe" font-size="10">IP</text><circle cx="240" cy="50" r="9" fill="none" stroke="#f55" stroke-width="2"/><path d="M233 43l14 14M247 43l-14 14" stroke="#f55" stroke-width="2"/><text x="208" y="76" fill="#fbb" font-size="10">BREMEN</text><text x="110" y="92" fill="#ccc" font-size="9">P-51 escort to target</text><text x="150" y="122" fill="#fc8" font-size="9">JG 1 / JG 11 · 109s & 190s</text></svg>
-      <table class="fgt"><tr><td>TARGET</td><td>Focke-Wulf aircraft plant, Bremen</td></tr><tr><td>FORCE</td><td>18 B-17s — tight combat wing box, you fly lead squadron</td></tr><tr><td>ESCORT</td><td>P-51 Mustangs, roving</td></tr><tr><td>EXPECTED</td><td>Bf 109 Gruppe, mass head-on attacks; Fw 190 Sturm with 30 mm</td></tr><tr><td>WEATHER</td><td>Scattered cumulus, haze over the target · flak heavy</td></tr></table>
+      <table class="fgt"><tr><td>TARGET</td><td>Focke-Wulf aircraft plant, Bremen</td></tr><tr><td>FORCE</td><td>18 B-17s — tight combat wing box, you fly lead squadron</td></tr><tr><td>ESCORT</td><td>P-51 Mustangs, roving</td></tr><tr><td>EXPECTED</td><td>Bf 109 Gruppe, mass head-on attacks; Fw 190 Sturmjäger and A-8s</td></tr><tr><td>WEATHER</td><td>Scattered cumulus, haze over the target · flak heavy</td></tr></table>
       ${btn("seat", "CHOOSE SEAT ▸")}${btn("back", "BACK")}</div>`);
   }
   function seatPick(inGame, de) {

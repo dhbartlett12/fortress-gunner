@@ -40501,7 +40501,7 @@ void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = proj
     function flakGhost(F, b) {
       const slot = ghNext;
       ghNext = (ghNext + 1) % GH_N;
-      const life = window.__FG_GHOLD ? 60 + b.seed * 7919 % 30 : Math.max(3, 15 + b.seed * 7919 % 5 - (b.t || 0));
+      const life = window.__FG_GHOLD ? 60 + b.seed * 7919 % 30 : Math.max(3, 10 + b.seed * 7919 % 6 - (b.t || 0));
       ghBirth[slot] = ghT;
       ghLife[slot] = life;
       ghMesh.updateMatrixWorld(true);
@@ -43127,11 +43127,14 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
     const _zAxis2 = new Vector3(0, 0, 1);
     const _fw = new Vector3(), _up = new Vector3(), _rt = new Vector3(), _m4 = new Matrix4();
     const LOD_NEAR = 700, LOD_FAR = 1400, SPECK_MAX = 12e3, SPECK_N = 64;
-    const DOT_FLOOR = 1.75, DOT_EQ = 2.4, SPAN = 6.24;
+    const DOT_FLOOR = 1.75, DOT_FLOOR_CSS = 1.35, DOT_EQ = 2.4, SPAN = 6.24;
     const SPECK_FROM = LOD_FAR;
     const _dark = new Color(1382170);
+    function cssPxPerRad() {
+      return (window.innerHeight || 400) / (2 * Math.tan(camera.fov * Math.PI / 360));
+    }
     function devPxPerRad() {
-      return (window.innerHeight || 400) * (window.devicePixelRatio || 1) / (2 * Math.tan(camera.fov * Math.PI / 360));
+      return cssPxPerRad() * (window.devicePixelRatio || 1);
     }
     function lodMeshW(d) {
       const t = Math.min(1, Math.max(0, (LOD_FAR - d) / (LOD_FAR - LOD_NEAR)));
@@ -43234,11 +43237,11 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
       return 2 * Math.sqrt(area2 / Math.PI);
     }
     function dotFor(d, base, e) {
-      const ppr = devPxPerRad();
+      const ppr = cssPxPerRad();
       const trueDev = (e ? eqDiam(e, base, d) : DOT_EQ * base / 1.3) / d * ppr;
-      const vis = trueDev * 2.5;
-      const D = Math.max(DOT_FLOOR, vis);
-      const a = Math.min(1, (vis / DOT_FLOOR) ** 2);
+      const vis = trueDev;
+      const D = Math.max(DOT_FLOOR_CSS, vis);
+      const a = Math.min(1, Math.max(0.65, vis / DOT_FLOOR_CSS));
       return { trueDev, D, a };
     }
     function updateSpecks(opts) {
@@ -43254,8 +43257,8 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
         if (d > SPECK_MAX) continue;
         const base = e.type === "190" ? 1.4 : e.type === "110" ? 1.6 : 1.3;
         const dot = dotFor(d, base, e);
-        const want = dot.D * pr / dpr;
-        const S = Math.max(4, want / Math.sqrt(SOFT_INK));
+        const want = dot.D * pr;
+        const S = Math.max(2.8, want / Math.sqrt(SOFT_INK));
         let alpha = dot.a * wDot * Math.min(1, want * want / (S * S * SOFT_INK));
         const ff = fogF(d);
         let r = 0.035, g = 0.037, b = 0.04;
@@ -44226,9 +44229,9 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
         }
         const dist = Math.max(1, mesh.position.distanceTo(camera.position));
         const base = e.type === "190" ? 1.4 : e.type === "110" ? 1.6 : 1.3;
-        const span0 = SPAN * (base / 1.3) / dist * devPxPerRad();
-        const wMesh = e.alive ? ((t) => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (span0 - 1.6) / 1.4))) : 1;
-        const boost = e.alive ? Math.min(2.5, Math.max(1, 4 / Math.max(0.01, span0))) : 1;
+        const span0 = SPAN * (base / 1.3) / dist * cssPxPerRad();
+        const wMesh = e.alive ? ((t) => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (span0 - 1.2) / 1.8))) : 1;
+        const boost = 1;
         if (wMesh <= 1e-3) {
           mesh.visible = false;
           if (slot.trail) slot.trail.line.visible = false;
@@ -44239,7 +44242,7 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
         const spanDev = span0 * boost;
         const sizeK = Math.min(1, Math.max(0, (25 - spanDev) / 13));
         applyFighterLook(mesh, wMesh, sizeK, dist);
-        slot.lod = { d: Math.round(dist), wMesh: +wMesh.toFixed(3), spanDev: +spanDev.toFixed(1), sizeK: +sizeK.toFixed(2) };
+        slot.lod = { d: Math.round(dist), wMesh: +wMesh.toFixed(3), spanDev: +span0.toFixed(2), spanCss: +span0.toFixed(2), boost: +boost.toFixed(2), sizeK: +sizeK.toFixed(2) };
         mesh.scale.setScalar(base * boost);
         if (e.alive && e.ux != null) {
           _fw.set(e.hx, e.hy, e.hz).normalize();

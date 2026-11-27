@@ -141,7 +141,7 @@
   const MISSION_DOORS_AT = 90;        // 1.3.8: bay doors open on the bomb run, 1:30 before release
   const GEO_LEAD = 120;               // 1.3.8: extra route (s) vs the 2:00 layout — the town is still under us at 0:00
   const MISSION_RELEASE_AT = 0;       // bombs away over the target (0:00)
-  const MISSION_EVAL_DELAY = 150; // 1.6.9d: the fight goes on through the rally and the turn home (was 60 s)
+  const MISSION_EVAL_DELAY = 60; // 1.8.2: about a minute after bombs (D4); formation already turns at post 1.5 s
   const TURN_BANK = 0.36;             // 1.3.6: ~21° bank in the turn for home
   const TURN_TOTAL = Math.PI / 2;     // ~90° wheel in the 60 s after bombs away      // 1.3.5: ~60 s after release (the box turns for home) → debrief
   const MISSION_BOMBERS = 18; // 1.8.0: 18-plane combat wing box         // including player
@@ -159,7 +159,7 @@
     playerEngineChance: 0.3,  // 1.3.6: share of connecting bursts that strike the engine they aimed at (was 0.02 random)
     engineAim: 0.5,           // 1.3.6: share of connecting bursts on a friendly that strike the aimed engine
     friendlyHitChance: 0.58,   // 1.3.6: 0.42 → 0.58 (fast slashing passes connect less often per pass count; idle must mostly fail)
-    friendlyDmg: 30,          // 1.4.0: 34 → 30 (tougher Fortresses) //          // 1.3.6: 25 → 52; 1.3.7: 56 (spread box fire made idle runs sit right on the 15-drop line)
+    friendlyDmg: 26,          // 1.8.2: 30 → 26 to offset full gaggles + every 109 firing (still tougher Fortresses than 1.3.x)
     openDmgMul: 1.0,          // 1.4.0: 1.2 → 1.0 — the opening head-on pass no longer kills two Fortresses in 13 s
     friendlyEngineChance: 0.14,
     cpuHitChance: 0.07,       // (legacy per-shot)
@@ -175,7 +175,7 @@
     open1Km: 4.0, open1Up: 1400,  // 1.3.5 opening: Staffel 1 start (km ahead, m above), diving
     open2Km: 5.5,
     dmgMul109: 1.05, dmgMul190: 1.4, dmgMulSturm: 2.1, // 1.6.8: retuned for real-gun-position rounds + the brain // 1.5.6: md constants — German damage multiplier vs a B-17 by type (on top of gerDmg)
-    fighterHp: 65, fighterHp190: 85, fighterHpP51: 12, // 1.8.1: Germans ~2.5x tougher (were 26 / 34)
+    fighterHp: 40, fighterHp190: 52, fighterHpP51: 12, // 1.8.2: ~1.5× of 1.8.0 (26/34). 2.5× and 1.85× plus full gaggles + every-pass fire left the box short of 14-of-18
     quiet: 18, // 1.5.1: tougher fighters (a 109 takes ~6 hull hits), 18 s quiet opening
      // 1.5.0 (spec §5 phone shortcut): single pool per fighter
     p51Leash: 2300, p51Engage: 2150, p51Abort: 4300, p51TickHit: 0.036, p51HitDmg: 18, // 1.5.0: Mustang leash (u from the box centre), .50 damage per connecting Mustang burst
@@ -835,7 +835,7 @@
             x: ox + ux * 2, y: oy + uy * 2, z: oz + uz * 2, vx: ux * V, vy: uy * V, vz: uz * V,
             life: BULLET_LIFE, maxLife: BULLET_LIFE, trav: 0, team: "allied",
             shooter: (mission.cpuTracers & 3) === 0 ? f : null, // every 4th round is swept against friends
-            hid: ((mission.cpuTracers + (g.n | 0)) % 5) !== 0, // 1.5.8: only ~1 in 5 of these glows (was 1 in 4) (1 tracer : 4 ball, like the belts) — hit rolls unchanged
+            hid: ((mission.cpuTracers + (g.n | 0)) % 3) !== 0, // 1.8.2: ~1 in 3 of these glows (D11; was 1 in 5)
           });
           if (window.FGAudio) window.FGAudio.gun(ox, oy, oz);
           // 1.3.8: each yellow tracer stands for ~5 rounds; hit chance falls with the square of range
@@ -2305,12 +2305,30 @@
   // 1.8.0 GRUPPE MASS ASSAULT: every 109 schwarm leader that has his frontal entry geometry reports ready; the whole Gruppe is released
   // together when all leaders still forming up are ready (or 25 s after the first was), for a 6 s window -> one simultaneous frontal wave.
   const GRP = { ready: new Map(), goUntil: -1, first: null, waves: 0, log: [] };
+  function gFormingLeader(q) { return !!(q.alive && q.type === "109" && q.br && !gLeader(q) && !(ride && ride.e === q) && (q.phase === "position" || q.phase === "reform" || q.phase === "extend" || q.phase === "rejoin" || q.phase === "inbound" || q.phase === "arrive")); }
+  function gSnapToRally(q) { // 1.8.2: pull a late schwarm to the hold point so the gaggle can go in together
+    const hs = q.holdS != null ? q.holdS : (q.holdS = ((enemies.indexOf(q) % 5) - 2) * 520);
+    q.x = BOX_C.x + hs; q.y = BOX_C.y + 380; q.z = BOX_C.z + 2700; q.phase = "position"; q.phaseT = 0;
+    if (q.br) { q.br.posT = 0; if (q.br.plan !== "headon" && q.br.plan !== "fq") { q.br.plan = "headon"; q.br.tgt = gPickTarget(q, "headon"); } }
+    const dv = norm3(BOX_C.x - q.x, BOX_C.y - q.y, BOX_C.z - q.z), V = q.V || 200;
+    initAttitude(q, { x: dv.x * V, y: dv.y * V, z: dv.z * V + VF }, 0);
+    for (const w of enemies) if (w.alive && w.leader === q) {
+      const S = gFormSlot(w, q); w.x = S.x; w.y = S.y; w.z = S.z; w.phase = "position"; w.phaseT = 0;
+      w.hx = q.hx; w.hy = q.hy; w.hz = q.hz; w.ux = q.ux; w.uy = q.uy; w.uz = q.uz; w.vx = q.vx; w.vy = q.vy; w.vz = q.vz; w.V = q.V;
+    }
+  }
   function gAssaultGo(e) {
     const t = mission.t; if (t < GRP.goUntil) return true;
     if (e && !GRP.ready.has(e)) GRP.ready.set(e, t); if (!GRP.ready.size) return false; for (const [q, tq] of GRP.ready) if (t - tq > 50 || !q.alive || (q.phase !== "position" && q.phase !== "inbound")) GRP.ready.delete(q); // 1.8.1: a leader stays ready while he holds out ahead (was 6 s)
     if (!GRP.ready.size) { GRP.first = null; return false; } if (GRP.first == null) GRP.first = t;
-    let lead = 0; for (const q of enemies) if (q.alive && q.type === "109" && q.br && !gLeader(q) && (q.phase === "position" || q.phase === "reform" || q.phase === "extend" || q.phase === "rejoin" || q.phase === "inbound" || q.phase === "arrive") && !(ride && ride.e === q)) lead++;
-    if (GRP.ready.size >= Math.max(1, lead) || t - GRP.first > 60) { GRP.goUntil = t + 10; GRP.first = null; GRP.waves++; GRP.log.push([+t.toFixed(1), GRP.ready.size, lead]); for (const q of GRP.ready.keys()) q.grpGo = t + 10; for (const q of enemies) if (q.alive && q.type === "109" && q.br && !gLeader(q) && !(ride && ride.e === q) && (q.phase === "position" || q.phase === "reform" || q.phase === "extend" || q.phase === "rejoin" || q.phase === "arrive")) { q.grpGo = t + 25; q.holdS = null; if (q.phase !== "position") { q.phase = "position"; q.phaseT = 0; q.br.posT = 0; if (q.br.plan !== "headon" && q.br.plan !== "fq") q.br.plan = "headon"; q.br.tgt = gPickTarget(q, q.br.plan); } } GRP.goUntil = t + 25; for (const q of GRP.ready.keys()) if (q.alive && (q.phase === "position" || q.phase === "inbound") && q.z - BOX_C.z > 450) { if (q.br.plan !== "headon" && q.br.plan !== "fq") q.br.plan = "headon"; gStartAttack(q, q.br); } /* the holders go in at once */ GRP.ready.clear(); return true; } // 1.8.1: the WHOLE Gruppe (every leader) goes in together; all holding leaders are released at once
+    let lead = 0; for (const q of enemies) if (gFormingLeader(q)) lead++;
+    // 1.8.2: after 40 s, snap late leaders to the rally. Never release a partial gaggle on a timeout.
+    if (lead && GRP.ready.size < lead && t - GRP.first > 40) {
+      for (const q of enemies) if (gFormingLeader(q) && !GRP.ready.has(q)) { gSnapToRally(q); GRP.ready.set(q, t); }
+      lead = 0; for (const q of enemies) if (gFormingLeader(q)) lead++;
+      GRP.log.push([+t.toFixed(1), GRP.ready.size, lead, "snap"]);
+    }
+    if (GRP.ready.size >= Math.max(1, lead)) { GRP.goUntil = t + 10; GRP.first = null; GRP.waves++; GRP.log.push([+t.toFixed(1), GRP.ready.size, lead]); for (const q of GRP.ready.keys()) q.grpGo = t + 10; for (const q of enemies) if (gFormingLeader(q)) { q.grpGo = t + 25; q.holdS = null; if (q.phase !== "position") { q.phase = "position"; q.phaseT = 0; q.br.posT = 0; if (q.br.plan !== "headon" && q.br.plan !== "fq") q.br.plan = "headon"; q.br.tgt = gPickTarget(q, q.br.plan); } } GRP.goUntil = t + 25; for (const q of GRP.ready.keys()) if (q.alive && (q.phase === "position" || q.phase === "inbound") && q.z - BOX_C.z > 450) { if (q.br.plan !== "headon" && q.br.plan !== "fq") q.br.plan = "headon"; gStartAttack(q, q.br); } /* the holders go in at once */ GRP.ready.clear(); return true; }
     return false;
   }
   function gLeader(e) { const L = e.leader; return L && L.alive && L.br && !L.hold ? L : null; }
@@ -2465,9 +2483,9 @@
     const along = (rx * e.hx + ry * e.hy + rz * e.hz);
     const tca = closing > 1 ? R / closing : 99;
     e.dbg = { range: Math.round(R), cosA: +cosA.toFixed(3), closing: Math.round(closing), m: e.mode };
-    const brk = R < B.breakR || (closing > 100 && tca < B.tB) || along < -10 || e.phaseT > 30;
-    if (brk && e.type === "109") { if (B.shot) GRP.passShot = (GRP.passShot || 0) + 1; else GRP.passDry = (GRP.passDry || 0) + 1; }
-    if (brk) { const owe = !B.shot && e.type === "109" && B.ammo > 0 && R < 2500; gStartBreak(e, B, "pass"); if (owe) { startBurst(e, ship); if (e.burst) { e.burst.dur = rand(0.35, 0.6); B.shot = true; if (mission) { mission.bursts = (mission.bursts || 0) + 1; mission.oweShots = (mission.oweShots || 0) + 1; GRP.owe = (GRP.owe || 0) + 1; } } } } // 1.8.1: no wasted pass — he gets his burst off as he breaks
+    let brk = R < B.breakR || (closing > 100 && tca < B.tB) || along < -10 || e.phaseT > 30;
+    if (brk && e.type === "109" && !B.shot && B.ammo > 0 && e.phaseT > 30 && along >= -10 && (e.z - (ship && (ship === bomber ? BOX_C.z : ship.z) || BOX_C.z) > 0)) brk = false; // 1.8.2: still in front and hasn't fired — keep closing instead of breaking dry at long range
+    if (brk) { const owe = !B.shot && e.type === "109" && B.ammo > 0; gStartBreak(e, B, "pass"); if (owe) { startBurst(e, ship); if (e.burst) { e.burst.dur = rand(0.35, 0.6); B.shot = true; if (mission) { mission.bursts = (mission.bursts || 0) + 1; mission.oweShots = (mission.oweShots || 0) + 1; GRP.owe = (GRP.owe || 0) + 1; } } } if (e.type === "109") { if (B.shot) GRP.passShot = (GRP.passShot || 0) + 1; else { GRP.passDry = (GRP.passDry || 0) + 1; (GRP.dryLog || (GRP.dryLog = [])).push({ t: +(mission && mission.t || 0).toFixed(1), R: Math.round(R), phT: +e.phaseT.toFixed(1), ammo: B.ammo, along: Math.round(along) }); } } } // 1.8.2: always owe a burst if he has ammo; dry counted after the owe
   }
   function gBreak(e, B, dt) {
     if (!B.brk) gStartBreak(e, B, "rattled");
@@ -3097,7 +3115,7 @@
       passSide: 1, trail: [], burstsLeft: 0, burst: null, burstGap: 0,
       ammo: isP ? 999 : is190 ? TAC.ammo190 : TAC.ammo, breakOffT: rand(22, 48), vT: 0,
       presser: !is190 && !isP && Math.random() < TAC.presserFrac,
-      sturm: is190, r6: false, // 1.8.0: every 190 is a Sturmjäger
+      sturm: is190 && Math.random() < 0.5, r6: false, // 1.8.2: mixed Sturmjäger / standard A-8 (D8; was all Sturm in 1.8.0)
       id: Math.random().toString(36).slice(2, 9),
     };
     return e;
@@ -4690,7 +4708,7 @@
   }
   function setStation(id) {
     const next = id === "tail" ? "tail" : "top";
-    if (gunner.station === next) return;
+    if (gunner.station === next) { setStationUI(); return; } // 1.8.2: still refresh TOP/TAIL so a tail start is not left reading TOP
     const prev = gunner.station;
     gunner.station = next;
     // snap aim into the new station's natural look (keep mission state; aim within station arcs)
@@ -6126,6 +6144,7 @@
       return;
     }
 
+    seatTick(); // 1.8.2: seat cover / pending seat also advance in the sim hook, not only rAF
     timeAlive += dt;
     applyAim(dt);
     onTarget = MISSION_MODE ? false : !!screenHitscan();
@@ -8371,9 +8390,22 @@
     if (seat === "flak") { if (ride) endRide(); downSeq = bomber && bomber.dead ? null : downSeq; SEAT.want = null; return startFlakPov() !== false; }
     return seatFighter(seat);
   }
+  function releaseOneForSeat(type) { // 1.8.2: don't wait for the scheduled launch (109s at 1.5 s+, 190s at 36 s)
+    if (!mission || !mission.held) return null;
+    let i = -1; for (let k = 0; k < mission.held.length; k++) { const q = mission.held[k]; if (q && q.type === type) { if (i < 0) i = k; if (type === "109" && q.pos109) i = k; } }
+    if (i < 0) return null;
+    const e = mission.held.splice(i, 1)[0];
+    e.hold = false; e.launchAt = mission.t || 0; enemies.push(e);
+    if (BR.on) {
+      e.br = brInit(e); e.phase = "inbound"; e.phaseT = 0; e.vT = null;
+      if (e.type === "109") { e.br.plan = "headon"; e.br.k = gEntryK(e, "headon", e.x >= BOX_C.x ? 1 : -1); e.br.tgt = gPickTarget(e, "headon"); }
+      else if (e.type === "190") { e.br.plan = "rear"; e.br.k = gEntryK(e, "rear", (e.slotX || e.side0 || 1) > 0 ? 1 : -1); e.br.tgt = gPickTarget(e, "rear"); }
+    }
+    return e;
+  }
   function seatFighter(type) {
     if (fpov) endFlakPov();
-    const L = rideList().filter((q) => q.alive && q.type === type && rideOk(q)); if (!L.length) return false;
+    let L = rideList().filter((q) => q.alive && q.type === type && rideOk(q)); if (!L.length) { const e = releaseOneForSeat(type); if (e && rideOk(e)) L = [e]; } if (!L.length) return false;
     L.sort((a, b) => Math.hypot(a.x - CAM.x, a.y - CAM.y, a.z - CAM.z) - Math.hypot(b.x - CAM.x, b.y - CAM.y, b.z - CAM.z));
     if (bomber && bomber.dead) downSeq = null;
     if (!startRide(L[0])) return false; ride.fly = true; ride.stickR = ride.stickP = ride.stickY = 0; tiltRecenter(); flyBridgeSync(); SEAT.want = null; return true;
@@ -8385,7 +8417,7 @@
   function recGet() { try { return Object.assign({ missions: 0, kills: 0, b17home: 0, won: 0, best: 0 }, JSON.parse(localStorage.getItem(REC_KEY) || "{}")); } catch (er) { return { missions: 0, kills: 0, b17home: 0, won: 0, best: 0 }; } }
   function recAdd(won) { const r = recGet(); r.missions++; r.kills += kills || 0; r.b17home += countBombCapable(); if (won) r.won++; r.best = Math.max(r.best, score || 0); try { localStorage.setItem(REC_KEY, JSON.stringify(r)); } catch (er) {} return r; }
   window.FG_API = {
-    start(o) { o = o || {}; const mn = document.getElementById("fgMenu"); if (mn) mn.style.display = "none"; document.body.classList.remove("fgmenu"); if (o.diff) setDifficulty(o.diff === "easy" ? "easy" : "medium"); startGame(); if (o.seat && o.seat !== "top") { if (!applySeat(o.seat)) { SEAT.want = o.seat; SEAT.cover = true; seatCover(true); } } },
+    start(o) { o = o || {}; const mn = document.getElementById("fgMenu"); if (mn) mn.style.display = "none"; document.body.classList.remove("fgmenu"); if (o.diff) setDifficulty(o.diff === "easy" ? "easy" : "medium"); startGame(); if (o.seat) { if (!applySeat(o.seat)) { SEAT.want = o.seat; SEAT.cover = true; seatCover(true); } else if (SEAT.cover) { SEAT.cover = false; seatCover(false); } } setStationUI(); },
     pause: (on) => setPaused(on, "menu"), get paused() { return GP.paused; }, get state() { return state; },
     seat: (s) => applySeat(s), get settings() { return Object.assign({}, SET); },
     set(o) { Object.assign(SET, o || {}); try { localStorage.setItem("fg_settings", JSON.stringify(SET)); } catch (er) {} applySettings(); },
@@ -8815,7 +8847,7 @@
     ownEngine: (i, fire, out) => { if (!bomber) return; const e = bomber.engines[i]; e.fire = fire; e.out = !!out; },
     // Deterministic time advance for headless playtests (rAF+dt-cap runs slow under SwiftShader)
     tgtPts: () => mission && mission.tgt ? { pts: mission.tgt.pts || [], G: mission.tgt.G && { X: mission.tgt.G.X, Z: mission.tgt.G.Z, S: mission.tgt.G.S, K: mission.tgt.G.K } } : null,
-    gruppe: () => ({ waves: GRP.waves, log: GRP.log.slice(-20), passShot: GRP.passShot || 0, passDry: GRP.passDry || 0, owe: GRP.owe || 0, ready: GRP.ready.size, first: GRP.first, L: enemies.filter((q) => q.alive && q.type === "109" && q.br && !gLeader(q)).map((q) => [q.phase, q.holdS, Math.round(q.x - BOX_C.x), Math.round(q.y - BOX_C.y), Math.round(q.z - BOX_C.z)]) }),
+    gruppe: () => ({ waves: GRP.waves, log: GRP.log.slice(-20), passShot: GRP.passShot || 0, passDry: GRP.passDry || 0, owe: GRP.owe || 0, dryLog: (GRP.dryLog || []).slice(-12), ready: GRP.ready.size, first: GRP.first, L: enemies.filter((q) => q.alive && q.type === "109" && q.br && !gLeader(q)).map((q) => [q.phase, q.holdS, Math.round(q.x - BOX_C.x), Math.round(q.y - BOX_C.y), Math.round(q.z - BOX_C.z)]) }),
     fireState: () => ({ fire: !!input.fire, fz: !!(ride && ride.fireId != null), roll: !!(ride && ride.rollId != null) }), // 1.7.2 test hook
     seat: (k) => k ? seatPick(k) : { need: seatNeeded(), shown: !seatEl.classList.contains("hidden"), ships: seatShips().length, dead: !!(bomber && bomber.dead), downSeq: !!downSeq, ride: !!ride, fpov: !!fpov, station: gunner.station, state, t: mission ? mission.t : null, evaluated: !!(mission && mission.evaluated), friendlies: friendlies.filter(friendlyOk).length, lost: mission ? mission.friendliesLost : 0 },
     gp: () => ({ on: GP.on, hide: GP.hide, paused: GP.paused, fire: !!input.fire, station: gunner.station, ride: !!ride, fly: !!(ride && ride.fly), fpov: !!fpov, yaw: fpov ? fpov.yaw : ride ? ride.yaw : gunner.yaw, pitch: fpov ? fpov.pitch : ride ? ride.pitch : gunner.pitch, r: ride ? ride.gpR || 0 : 0, p: ride ? ride.gpP || 0 : 0, y: ride ? ride.gpY || 0 : 0 }),

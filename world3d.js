@@ -3125,7 +3125,7 @@ export function createWorld3D(canvas) {
   function flakGhostClear() { const q = ghGeo.attributes.aQ.array; q.fill(-1e6); ghGeo.attributes.aQ.needsUpdate = true; ghBirth.fill(-1e6); ghMesh.position.set(0, 0, 0); ghMesh.rotation.set(0, 0, 0); }
   function flakGhost(F, b) { // hand burst b (last state seen, time b.t) from mesh F to the ghost pool
     const slot = ghNext; ghNext = (ghNext + 1) % GH_N;
-    const life = window.__FG_GHOLD ? 60 + ((b.seed * 7919) % 30) : Math.max(3, 15 + ((b.seed * 7919) % 5) - (b.t || 0)); /* 1.7.0: total puff life 15-20 s from the burst, wherever the hand-off happens */ // (__FG_GHOLD: the 1.6.8 lifetime, for A/B metrics) // 1.6.9: a dropped burst (14 s old) now thins out over 14–22 s (was 60–90 s: hundreds of 48 m quads behind the box cost FPS looking aft)
+    const life = window.__FG_GHOLD ? 60 + ((b.seed * 7919) % 30) : Math.max(3, 10 + ((b.seed * 7919) % 6) - (b.t || 0)); /* 1.8.2: total puff life 10-15 s from the burst (was 15-20) */ // (__FG_GHOLD: the 1.6.8 lifetime, for A/B metrics) // 1.6.9: a dropped burst (14 s old) now thins out over 14–22 s (was 60–90 s: hundreds of 48 m quads behind the box cost FPS looking aft)
     ghBirth[slot] = ghT; ghLife[slot] = life;
     ghMesh.updateMatrixWorld(true);
     const t = b.t, A = ghGeo.attributes, pos = A.position.array, P4 = A.aP.array, Q4 = A.aQ.array, T3 = A.aTint.array;
@@ -4955,20 +4955,22 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
   const _camFallE = new THREE.Euler();
   const _zAxis = new THREE.Vector3(0, 0, 1);
   const _fw = new THREE.Vector3(), _up = new THREE.Vector3(), _rt = new THREE.Vector3(), _m4 = new THREE.Matrix4();
-  // 1.3.9 ONE ANGULAR-SIZE RULE for far fighters. Sizes are in phone device px (CSS px × DPR).
-  //  • the model is drawn at true scale inside LOD_NEAR; between LOD_NEAR and LOD_FAR it crossfades
-  //    (opacity) into a round soft dot; beyond LOD_FAR only the dot is drawn.
-  //  • the dot's diameter is the 109's equivalent-area disc (≈2.4 u) at its true angular size,
-  //    floored at DOT_FLOOR px; below the floor it keeps DOT_FLOOR px and its alpha falls with the
-  //    square of the true size (constant "ink"), so it fades out instead of staying a fixed blob.
+  // 1.8.2 ONE ANGULAR-SIZE RULE for far fighters. Visual sizes are in CSS px so they scale with
+  // the phone's layout resolution (not raw device pixels). The 3D model is drawn at TRUE SCALE
+  // (no 2.5× far enlargement). Model ↔ speck crossfade is by true on-screen wingspan:
+  //   full model above ~3.0 CSS px, crossfade 1.2–3.0 CSS px, speck only below 1.2 CSS px.
+  //  • the speck's diameter is the equivalent-area disc at true angular size, floored at
+  //    DOT_FLOOR_CSS; below the floor it keeps that size and its alpha falls with the
+  //    square of the true size, so it fades out instead of staying a fat blob.
   //  • dot colour = dark airframe mixed toward the fog colour with the scene's own linear fog
   //    factor, i.e. the same haze curve the mesh gets from the Fog.
   //  • small models get silhouette darkening + a 0.75 px dark outline, fading out 12→25 px span.
   const LOD_NEAR = 700, LOD_FAR = 1400, SPECK_MAX = 12000, SPECK_N = 64;
-  const DOT_FLOOR = 1.75, DOT_EQ = 2.4, SPAN = 6.24;
+  const DOT_FLOOR = 1.75, DOT_FLOOR_CSS = 1.35, DOT_EQ = 2.4, SPAN = 6.24; // 1.8.2: 1.35 CSS px floor — a visible pinprick, not a 4 px blob
   const SPECK_FROM = LOD_FAR; // kept for the debug hooks
   const _dark = new THREE.Color(0x15171a);
-  function devPxPerRad() { return (window.innerHeight || 400) * (window.devicePixelRatio || 1) / (2 * Math.tan(camera.fov * Math.PI / 360)); }
+  function cssPxPerRad() { return (window.innerHeight || 400) / (2 * Math.tan(camera.fov * Math.PI / 360)); }
+  function devPxPerRad() { return cssPxPerRad() * (window.devicePixelRatio || 1); }
   function lodMeshW(d) { const t = Math.min(1, Math.max(0, (LOD_FAR - d) / (LOD_FAR - LOD_NEAR))); return t * t * (3 - 2 * t); }
   function fogF(d) { const f = scene.fog; return f ? Math.min(1, Math.max(0, (d - f.near) / (f.far - f.near))) : 0; }
   const _tmpC = new THREE.Color();
@@ -5043,11 +5045,11 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
     return 2 * Math.sqrt(area / Math.PI);
   }
   function dotFor(d, base, e) {
-    const ppr = devPxPerRad();
-    const trueDev = (e ? eqDiam(e, base, d) : DOT_EQ * base / 1.3) / d * ppr;
-    const vis = trueDev * 2.5; // 1.8.1: the same 2.5x minimum-size boost the model gets at range, so model -> speck has no size/ink jump
-    const D = Math.max(DOT_FLOOR, vis);
-    const a = Math.min(1, (vis / DOT_FLOOR) ** 2);
+    const ppr = cssPxPerRad();
+    const trueDev = (e ? eqDiam(e, base, d) : DOT_EQ * base / 1.3) / d * ppr; // CSS px, true angular size
+    const vis = trueDev; // 1.8.2: no 2.5× enlargement — specks grow with true perspective
+    const D = Math.max(DOT_FLOOR_CSS, vis);
+    const a = Math.min(1, Math.max(0.65, vis / DOT_FLOOR_CSS)); // floor alpha so a 7 km opening gaggle is a pinprick, not invisible
     return { trueDev, D, a };
   }
   function updateSpecks(opts) {
@@ -5065,8 +5067,8 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
       const dot = dotFor(d, base, e);
       // render-px sprite: big enough that the soft disc is really round; alpha compensates so the
       // integrated darkness equals a hard dot of diameter D·a^(1/2)
-      const want = dot.D * pr / dpr;
-      const S = Math.max(4.0, want / Math.sqrt(SOFT_INK)); // ≥4 render px: the soft disc's coverage no longer depends on sub-pixel position (no far-dot twinkle)
+      const want = dot.D * pr; // D is CSS px; × renderer PR → render px
+      const S = Math.max(2.8, want / Math.sqrt(SOFT_INK)); // ≥2.8 render px: stable disc without spreading a 1.35 CSS px speck too thin
       let alpha = dot.a * wDot * Math.min(1, (want * want) / (S * S * SOFT_INK));
       const ff = fogF(d);
       let r = 0.035, g = 0.037, b = 0.04;
@@ -5568,15 +5570,15 @@ totalEmissiveRadiance += vec3(0.35, 0.08, 0.02) * smoothstep(0.92, 1.0, uHeat) *
       // 1.3.6: true scale at every range (9.9 m span) — no far boost. Beyond ~1.5 km a live 109 is a
       // depth-tested speck (see updateSpecks), so it hides behind our own ship, other B-17s and clouds.
       const base = e.type === "190" ? 1.4 : e.type === "110" ? 1.6 : 1.3;
-      const span0 = SPAN * (base / 1.3) / dist * devPxPerRad(); // 1.8.1 LOD by on-screen size, not distance: the model stays drawn down to ~1.6 px of true span,
-      const wMesh = e.alive ? (t => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (span0 - 1.6) / 1.4))) : 1; // held at a 4 px minimum silhouette (below), crossfading into the speck only there
-      const boost = e.alive ? Math.min(2.5, Math.max(1, 4 / Math.max(0.01, span0))) : 1;
+      const span0 = SPAN * (base / 1.3) / dist * cssPxPerRad(); // 1.8.2: true wingspan in CSS px (scales with phone layout resolution)
+      const wMesh = e.alive ? (t => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (span0 - 1.2) / 1.8))) : 1; // crossfade 1.2–3.0 CSS px; speck only below
+      const boost = 1; // 1.8.2: true scale — no 4 px / 2.5× far enlargement
       if (wMesh <= 0.001) { mesh.visible = false; if (slot.trail) slot.trail.line.visible = false; speckList.push(e, dist, 1); continue; }
       if (wMesh < 0.999) speckList.push(e, dist, 1 - wMesh);
       const spanDev = span0 * boost;
       const sizeK = Math.min(1, Math.max(0, (25 - spanDev) / 13));
       applyFighterLook(mesh, wMesh, sizeK, dist);
-      slot.lod = { d: Math.round(dist), wMesh: +wMesh.toFixed(3), spanDev: +spanDev.toFixed(1), sizeK: +sizeK.toFixed(2) };
+      slot.lod = { d: Math.round(dist), wMesh: +wMesh.toFixed(3), spanDev: +span0.toFixed(2), spanCss: +span0.toFixed(2), boost: +boost.toFixed(2), sizeK: +sizeK.toFixed(2) };
       mesh.scale.setScalar(base * boost);
       // Attitude straight from the flight model: nose = h (the air/ground velocity direction),
       // canopy = u (the lift vector, so the bank is the real coordinated bank). No smoothing lag.
